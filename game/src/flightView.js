@@ -27,6 +27,7 @@ import { nearestTarget } from './ringThreading.js';
 import { REFIT_CARDS, getRefit, cardFamily, synergyLine, aggregateRefitEffects } from './refitCatalog.js';
 import { bingoCard, buildBingoDecision } from './bingoDecision.js';
 import { getSortie } from './sortieBoard.js';
+import { COUNTS } from './counts.js';
 import { drawRefitIcon } from './iconRenderer.js';
 
 function goalsCard(ctx, state, sortie, x, y, w, h) {
@@ -206,6 +207,67 @@ function decisionCard(ctx, state, x, y, w, h, opts = {}) {
   });
 }
 
+function coverBingoPlaque(ctx, state, decision) {
+  const meta = decision?.meta ?? {};
+  const drops = meta.dropsRings ?? Math.min(2, state.ringGoalRemaining ?? 2);
+  const fuelPctVal = meta.fuelPct ?? Math.round(fuelPct(state));
+  const cx = 496;
+  const cy = 437;
+  const w = 632;
+  const h = 86;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.008);
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  fillRR(ctx, -w / 2, -h / 2, w, h, 6, '#f2e5c8', PALETTE.ink, 3);
+  ctx.shadowColor = 'transparent';
+  fillRR(ctx, -w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 3, null, 'rgba(143,36,29,0.75)', 1.4);
+  const bolts = [
+    [-w / 2 + 11, -h / 2 + 11], [w / 2 - 11, -h / 2 + 11],
+    [-w / 2 + 11, h / 2 - 11], [w / 2 - 11, h / 2 - 11],
+  ];
+  for (const [bx, by] of bolts) {
+    ctx.fillStyle = '#b98a45';
+    ctx.beginPath();
+    ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,33,41,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(20,33,41,0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-w / 2 + 16, 0);
+  ctx.lineTo(w / 2 - 16, 0);
+  ctx.stroke();
+  const rows = [
+    { n: '1', y: -21, lead: 'STRAIGHT IN — ', price: `LOSE ${drops} RINGS`, tone: '#8f241d' },
+    { n: '2', y: 21, lead: `PRESS ON +${drops} RINGS — `, price: `FUEL ${fuelPctVal}% · DRY TANKS = LOSE`, tone: '#b33a2c' },
+  ];
+  const numX = -w / 2 + 30;
+  const textX = -w / 2 + 72;
+  for (const row of rows) {
+    txt(ctx, row.n, numX, row.y + 1, { size: 42, weight: 900, color: '#8f241d', baseline: 'middle', align: 'center', family: '"Bahnschrift", "Arial Narrow", "Impact", sans-serif' });
+    txt(ctx, row.lead, textX, row.y + 1, { size: 20, weight: 900, color: PALETTE.ink, baseline: 'middle', family: '"Bahnschrift", "Arial Narrow", sans-serif' });
+    const leadW = measure(ctx, row.lead, { size: 20, weight: 900, family: '"Bahnschrift", "Arial Narrow", sans-serif' });
+    txt(ctx, row.price, textX + leadW, row.y + 1, { size: 20, weight: 900, color: row.tone, baseline: 'middle', family: '"Bahnschrift", "Arial Narrow", sans-serif' });
+  }
+  ctx.restore();
+}
+
+function coverCountsStrip(ctx) {
+  const x = 0;
+  const y = 610;
+  const w = 1024;
+  const h = 30;
+  fillRR(ctx, x, y, w, h, 0, 'rgba(7,22,34,0.96)', 'rgba(246,166,35,0.65)', 1.2);
+  const line = `${COUNTS.sorties} SORTIES · ${COUNTS.stages} STAGES · ${COUNTS.fronts} FRONTS · ${COUNTS.refits} REFITS · ${COUNTS.feats} FEATS`;
+  txt(ctx, line, x + w / 2, y + h / 2 + 0.5, { size: 20, weight: 900, color: PALETTE.cream, align: 'center', baseline: 'middle', family: '"Bahnschrift", "Arial Narrow", sans-serif' });
+}
+
 function refitsBlock(ctx, state, x, y, w, h) {
   const owned = state.refitsOwned ?? [];
   const effects = state.refitEffects ?? aggregateRefitEffects(owned);
@@ -294,7 +356,8 @@ function drawChaseScreen(ctx, state) {
   });
   drawRescueCast(ctx, state, scene, { horizonY, mode: 'chase' });
   drawChaseTarget(ctx, state, scene, { horizonY, nearest: state.nearestTargetOverride ?? nearestTarget(state) });
-  drawChasePlane(ctx, state, scene.x + scene.w * 0.43, scene.y + scene.h * 0.6, 0.98);
+  const isCover = state.shotName === 'cover';
+  drawChasePlane(ctx, state, scene.x + scene.w * 0.43, scene.y + scene.h * (isCover ? 0.46 : 0.6), 0.98);
   drawRain(ctx, state, scene, { intensity: 0.88, slant: 0.5, count: 92, color: 'rgba(214,238,240,0.4)' });
   drawLightningGlow(ctx, state, scene);
   ctx.restore();
@@ -310,11 +373,11 @@ function drawChaseScreen(ctx, state) {
   // right column
   airframeCard(ctx, state, 812, 120, 202, 140);
   fuelBlock(ctx, state, 812, 264, 202, 64);
-  decisionCard(ctx, state, 812, 332, 202, 122, { forceBingo: state.shotName === 'cover' });
-  refitsBlock(ctx, state, 812, 458, 202, 58);
+  if (!isCover) decisionCard(ctx, state, 812, 332, 202, 122);
+  refitsBlock(ctx, state, 812, isCover ? 332 : 458, 202, 58);
 
-  // radio strip above instruments
-  drawRadioStrip(ctx, state, { x: 184, y: 484, w: 392, h: 30 });
+  // radio strip above instruments (the cover uses the low-centre radio-board plaque)
+  if (!isCover) drawRadioStrip(ctx, state, { x: 184, y: 484, w: 392, h: 30 });
 
   // callouts and verdicts
   if (state.shotName === 'cover') {
@@ -326,7 +389,8 @@ function drawChaseScreen(ctx, state) {
     });
     drawVerdict(ctx, 'CLEAN TURN', '25\u00b0 BANK - BALL CENTRED', 302, 218, { size: 15, color: '#7fe0a4' });
     drawVerdict(ctx, '+6000', 'ON SPEED', 650, 244, { size: 19, color: PALETTE.amber });
-    drawLadderBanner(ctx, state, 500, 466, { size: 31, offsetX: 106, sub: 'DISCIPLINE x8 - GATE 10/16 ON SPEED' });
+    coverBingoPlaque(ctx, state, state.decision ?? buildBingoDecision(state));
+    coverCountsStrip(ctx);
   } else {
     if (state.callout) {
       drawVerdict(ctx, state.callout.text, state.callout.sub, 500, 196, { size: 20, color: state.callout.tone === 'red' ? '#ff8a72' : state.callout.tone === 'green' ? '#8fe6ae' : PALETTE.amber, align: 'center' });
